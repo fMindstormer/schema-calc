@@ -1,5 +1,6 @@
 import { normalizeSpec, parseRule, instantiate, formatAmount, amountSchema, DRAFT } from './syntax.mjs';
 import { packResources, MAX_DEPTH, MAX_SUBSCHEMAS } from './resources.mjs';
+import { pythonStack } from './python-stack.mjs';
 
 const RADICES = [2, 5];
 const ALL_DIGITS = (1 << 10) - 1;
@@ -380,7 +381,9 @@ export function compile(input, { maxDepth = MAX_DEPTH, maxSubschemas = MAX_SUBSC
     decisionNodes: [...live].filter(id => decisionIds.has(id)).length,
     predicates: [...predicates.values()].filter(id => live.has(id)).length,
     exploredStates: states,
-    maxDigitTests: pathTests.reduce((a, b) => a + b, 0)
+    maxDigitTests: pathTests.reduce((a, b) => a + b, 0),
+    // How deep Python jsonschema's stack goes for this file, which maxDepth does not limit.
+    pythonStack: pythonStack(schema)
   } };
 }
 

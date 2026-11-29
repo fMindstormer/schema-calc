@@ -11,6 +11,7 @@ First follow the [development setup](../CONTRIBUTING.md). Commands below run fro
 | `npm test` | Core Ajv checks and local optimizer unit tests; creates both production corpora | Ignored `test/corpus.json`, `test/tally-corpus.json` |
 | `npm run check:python` | Checks original exported schemas and records with Python | Printed pass totals |
 | `npm run check:tally` | Checks tally schemas, records and malformed encodings with Python | Printed pass totals |
+| `.venv/bin/python bench/python-stack.py test/corpus.json` | Bisects the Python stack that sampled records need, with cold caches, against the bound `compile()` reports as `stats.pythonStack`; exits 1 if a record needs more | Printed per group |
 | `npm run benchmark` | Original, mixed-radix and packed examples in stock Ajv | `results.json` |
 | `npm run benchmark:tally` | Mixed-radix, packed and tally in both validators; conversion separately | `tally-results.json` |
 | `npm run check:flat-experiment` | Pair factorization against the original corpus in both validators | Ignored experimental corpus |

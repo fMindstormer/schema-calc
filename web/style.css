@@ -375,6 +375,18 @@ textarea:focus {
 .boundaries .metric-label {
   margin-bottom: 4px;
 }
+.stack-warning {
+  margin: 22px 0 0;
+  padding: 12px 14px;
+  background: #fcf0e8;
+  border: 1px solid #ebd3c4;
+  border-radius: 5px;
+  font-size: 12px;
+  color: #8b6250;
+}
+.stack-warning:not([hidden]) + .boundaries {
+  margin-top: 10px;
+}
 .handoff {
   border-top: 1px solid var(--line);
   padding: 20px 0 6px;

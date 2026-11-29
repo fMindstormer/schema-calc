@@ -40,7 +40,7 @@ The [validator compatibility](compat/README.md) check is optional locally. It ru
 
 - State the accepted input domain, including malformed inputs. Domain-dependent regex simplifications must remain justified by the root format checks.
 - Explain the identity or invariant behind an arithmetic rewrite. Add independent oracle cases or exhaustive local transition checks where they test that claim.
-- Test the actual exported file with both stock validators. Browser preparation is an additional path, not a substitute for this check. A change to emitted keywords, patterns, references or nesting depth should also rerun `npm run check:compat`, since other validators differ in regex dialect and resource handling.
+- Test the actual exported file with both stock validators. Browser preparation is an additional path, not a substitute for this check. A change to emitted keywords, patterns, references or nesting depth should also rerun `npm run check:compat`, since other validators differ in regex dialect and resource handling. It also changes the Python stack bound `compile()` reports: `npm run check:python` validates every group within that bound, and `bench/python-stack.py test/corpus.json` bisects how far below it the records stay.
 - Preserve reference closure: the output must be self-contained Draft 2020-12, without custom keywords, dynamic input callbacks, or remote dependencies.
 - Measure actual UTF-8 JSON size and validation time separately. Keep contracts, precision and record representations identical for a direct comparison; label representation changes explicitly.
 

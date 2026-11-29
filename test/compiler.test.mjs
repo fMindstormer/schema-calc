@@ -8,16 +8,20 @@ import { presets } from '../src/presets.mjs';
 import { schemaResources, MAX_DEPTH, MAX_SUBSCHEMAS } from '../src/resources.mjs';
 import { prepareValidator } from '../src/ajv-validator.mjs';
 import { describeFailures } from '../src/failures.mjs';
+import { pythonStackWarning } from '../src/python-stack.mjs';
 import { compileTally, encodeTally, decodeTally, MAX_TALLY_COPIES } from '../src/tally.mjs';
 import { parseEquation, parseConstraint, parseRule, normalizeSpec, instantiate } from '../src/syntax.mjs';
 
 const corpus = [];
 const tallyCorpus = [];
-function contract(name, spec, { tally = true } = {}) {
-  const { schema } = compile(spec);
+// prepared checks a group as the playground does: stock Ajv's compiler recurses through
+// references, and overflows its stack on schemas hundreds of references deep.
+function contract(name, spec, { tally = true, prepared = false } = {}) {
+  const { schema, stats } = compile(spec);
   // List positions are partial prefixItems tuples, which Ajv's strictTuples refuses.
-  const validator = new Ajv2020({ strict: true, strictTuples: false, inlineRefs: false }).compile(schema);
-  const group = { name, spec, schema, cases: [] };
+  const validator = prepared ? prepareValidator(schema) : new Ajv2020({ strict: true, strictTuples: false, inlineRefs: false }).compile(schema);
+  // test/cross_validate.py validates each group with the Python stack this bound allows.
+  const group = { name, spec, schema, pythonFrames: stats.pythonStack.frames, cases: [] };
   corpus.push(group);
   if (!tally) {
     return (data, expected) => {
@@ -896,6 +900,35 @@ test('browser preparation avoids deep compiler recursion', () => {
     assert.equal(validate(presets.invoice.valid), true);
     assert.equal(validate(presets.invoice.invalid), false);
   `], { cwd: new URL('../', import.meta.url), stdio: 'pipe' });
+});
+
+// After the checks above, which load every group's schema into stock Ajv in other layouts.
+test('a signed sum within the limits that Python cannot check at its default recursion limit', () => {
+  // Six signed amounts of twelve digits: stock Python jsonschema needs more than its default
+  // 1,000 stack frames for most of these records, so compile() warns, and cross_validate.py
+  // checks the group with the stack the bound allows.
+  const spec = { title: 'Five signed amounts and their total', integerDigits: 10, scale: 2, signed: true,
+    fields: ['f0', 'f1', 'f2', 'f3', 'f4', 'f5'], constraints: ['f0 + f1 + f2 + f3 + f4 = f5'] };
+  const { stats } = compile(spec);
+  assert.ok(stats.pythonStack.frames > 1000);
+  assert.deepEqual(stats.pythonStack.constraints, [{ list: null, source: spec.constraints[0], frames: stats.pythonStack.frames }]);
+  assert.match(pythonStackWarning(stats.pythonStack), /RecursionError.* Deepest: f0 \+ f1 \+ f2 \+ f3 \+ f4 = f5 \(1,\d{3} frames\)\.$/);
+  const check = contract('deeper than Python\'s default stack', spec, { tally: false, prepared: true });
+  const sign = (minor, negative) => negative ? `-${money(minor)}` : money(minor);
+  // Eleven digits each, from 0 to 9 or, which tests more digits on the way, from 0 to 3.
+  for (let i = 0; i < 6; i++) {
+    const pool = i % 2 ? '0123' : '0123456789';
+    const values = [0, 1, 2, 3, 4].map(j => BigInt(Array.from({ length: 11 }, (_, k) => pool[(i * 7 + j * 3 + k * 5) % pool.length]).join('')) * ((i + j) % 3 ? 1n : -1n));
+    const total = values.reduce((a, b) => a + b, 0n);
+    const record = Object.fromEntries(values.map((value, j) => [`f${j}`, sign(value < 0n ? -value : value, value < 0n)]));
+    check({ ...record, f5: sign(total < 0n ? -total : total, total < 0n) }, true);
+    check({ ...record, f5: sign((total < 0n ? -total : total) + 1n, total < 0n) }, false);
+  }
+  const most = 999999999999n, zeros = { f0: '0.00', f1: '0.00', f2: '0.00', f3: '0.00', f4: '0.00' };
+  check({ ...zeros, f5: '0.00' }, true);
+  check({ ...zeros, f5: '-0.01' }, false);
+  check({ ...zeros, f0: money(most), f1: `-${money(most)}`, f5: '0.00' }, true);
+  check({ ...zeros, f0: money(most), f1: '0.01', f5: money(most) }, false);
 });
 
 test('different contracts can coexist in one standard validator registry', () => {

@@ -2,6 +2,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { compile } from '../src/compiler.mjs';
 import { compileTally, encodeTally, decodeTally } from '../src/tally.mjs';
+import { pythonStackWarning } from '../src/python-stack.mjs';
 
 const args = process.argv.slice(2);
 const mode = args[0]?.startsWith('--') && args[0] !== '--help' ? args.shift() : 'flat';
@@ -27,7 +28,11 @@ if (!input || extra.length || input === '--help') {
     const { schema, stats } = mode === '--tally' ? compileTally(spec) : compile(spec, { layout: mode === '--defs' ? 'defs' : 'embedded' });
     const json = JSON.stringify(schema) + '\n';
     if (output) await writeFile(output, json); else process.stdout.write(json);
-    console.error(`${stats.bytes.toLocaleString()} bytes; ${stats.definitions} definitions; at most ${stats.maxCountTests ?? stats.maxDigitTests} ${mode === '--tally' ? 'count' : 'digit'} tests per record.`);
+    // A tally schema recurses along the record's columns, so it has no static stack bound.
+    const stack = stats.pythonStack ? `; at most ${stats.pythonStack.frames.toLocaleString()} Python stack frames` : '';
+    console.error(`${stats.bytes.toLocaleString()} bytes; ${stats.definitions} definitions; at most ${stats.maxCountTests ?? stats.maxDigitTests} ${mode === '--tally' ? 'count' : 'digit'} tests per record${stack}.`);
+    const warning = stats.pythonStack && pythonStackWarning(stats.pythonStack);
+    if (warning) console.error(`schema-calc: warning: ${warning}`);
   } catch (error) {
     console.error(`schema-calc: ${error.message}`);
     process.exitCode = 1;

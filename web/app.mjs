@@ -2,6 +2,7 @@ import { presets } from '../src/presets.mjs';
 import { nudgeField } from '../src/nudge.mjs';
 import { normalizeSpec } from '../src/syntax.mjs';
 import { describeFailures } from '../src/failures.mjs';
+import { pythonStackWarning } from '../src/python-stack.mjs';
 const $ = id => document.getElementById(id);
 const worker = new Worker('./worker.js', { type: 'module' });
 const RECORD_HELP = 'Amounts are strings. A single wrong cent should fail.';
@@ -69,7 +70,13 @@ function clearMetrics() {
   $('compile-time').textContent = '';
   $('timing-note').textContent = '';
   $('payload-preview').textContent = 'No validation JSON available for the current input.';
+  showStackWarning(null);
   updateHandoff();
+}
+// Whether stock Python receivers, validate.py among them, can run the downloaded schema.
+function showStackWarning(warning) {
+  $('stack-warning').hidden = !warning;
+  $('stack-warning').textContent = warning ?? '';
 }
 function schedule() {
   ++id; disableDownload(); clearTimeout(timer);
@@ -94,6 +101,8 @@ worker.onmessage = ({ data }) => {
   $('download-record').disabled = payload === undefined;
   $('payload-preview').textContent = payload === undefined ? data.encodingError : JSON.stringify(payload, null, 2);
   $('boundaries').textContent = boundaries(JSON.parse($('contract').value));
+  // A tally schema has no static stack bound: its depth follows the record's columns.
+  showStackWarning(data.stats.pythonStack ? pythonStackWarning(data.stats.pythonStack) : null);
   $('schema-size').textContent = size(data.stats.bytes);
   $('record-size').textContent = payload === undefined ? '—' : size(bytes(payload));
   $('node-label').textContent = data.encoding === 'tally' ? 'CARRY STATES' : 'DECISION NODES';
