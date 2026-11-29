@@ -1,15 +1,17 @@
-// Checks the built playground in Chromium: the one-cent shortcut, then the handoff.
-// Each case downloads the schema, the record and validate.py through the page, and
-// runs the page's own command in a directory holding only those files, with a fresh
-// venv containing only jsonschema. Needs `npm run build` and
-// `npx playwright install chromium` first.
+// Checks the playground in Chromium: the one-cent shortcut, then the handoff.
+// Each case downloads the schema and the record through the page, with validate.py
+// downloaded once per page, and runs the page's own command in a directory holding
+// only those files, with a fresh venv containing only jsonschema. Builds the
+// playground first; needs `npx playwright install chromium`.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+// Serve the current sources, never a dist/ left over from an earlier build.
+execFileSync(process.execPath, [`${root}scripts/build.mjs`], { stdio: 'inherit' });
 const out = `${root}bench/scratch/handoff`;
 const python = process.env.PYTHON || 'python3';
 const port = 4174, url = `http://127.0.0.1:${port}/`;
@@ -24,13 +26,17 @@ execFileSync(python, ['-m', 'venv', `${out}/venv`]);
 execFileSync(venvPython, ['-m', 'pip', 'install', '-q', '--disable-pip-version-check', 'jsonschema==4.25.1']);
 
 const browser = await chromium.launch();
-try {
-  const page = await browser.newPage({ acceptDownloads: true });
-  const state = () => page.locator('#result').getAttribute('data-state');
-  const settle = () => page.waitForFunction(() => ['valid', 'invalid', 'error'].includes(document.querySelector('#result').dataset.state) && !document.querySelector('#download').disabled);
-  const record = async () => JSON.parse(await page.locator('#record').inputValue());
+let page;
+const state = () => page.locator('#result').getAttribute('data-state');
+const settle = () => page.waitForFunction(() => ['valid', 'invalid', 'error'].includes(document.querySelector('#result').dataset.state) && !document.querySelector('#download').disabled);
+const record = async () => JSON.parse(await page.locator('#record').inputValue());
+async function open() {
+  page = await browser.newPage({ acceptDownloads: true });
   await page.goto(url);
   await settle();
+}
+try {
+  await open();
   assert.equal(await state(), 'valid', 'initial invoice is accepted');
 
   // The shortcut changes only the total of the record as edited, and accumulates.
@@ -55,13 +61,36 @@ try {
   await page.click('#reset'); await settle();
   assert.equal(await page.locator('#tamper').isDisabled(), false);
 
-  async function handoff(label) {
+  // Chromium silently drops a page's downloads after its 10th until more than a second
+  // has passed since its first (kBurstDownloadLimit in Blink's local_frame.cc): of 14
+  // quick downloads from one page, the 11th to the 14th never start. So each encoding
+  // gets a page of its own, with five downloads.
+  let downloads = 0, first;
+  async function download(selector, dir, label) {
+    assert.ok(downloads < 10, `${label}: open a new page first; Chromium drops a page's downloads after its 10th within a second of its first`);
+    const at = performance.now();
+    first ??= at;
+    const where = `download ${downloads + 1} of this page, ${Math.round(at - first)} ms after its first`;
+    const [file] = await Promise.all([
+      page.waitForEvent('download', { timeout: 10_000 }).catch(error => {
+        throw new Error(error.name === 'TimeoutError' ? `${label}: clicking ${selector} started no download within 10 s (${where})` : `${label}: no download after clicking ${selector} (${where})`, { cause: error });
+      }),
+      page.click(selector, { timeout: 5_000 }).catch(error => {
+        throw new Error(`${label}: could not click ${selector} (${where})`, { cause: error });
+      }),
+    ]);
+    downloads++;
+    await file.saveAs(`${dir}/${file.suggestedFilename()}`);
+    return Math.round(at - first);
+  }
+  // Downloads validate.py too unless given the copy this page already downloaded.
+  async function handoff(label, validatePy) {
     const dir = `${out}/${label}`;
     mkdirSync(dir);
-    for (const selector of ['#download', '#download-record', 'a[href="./validate.py"]']) {
-      const [download] = await Promise.all([page.waitForEvent('download'), page.click(selector)]);
-      await download.saveAs(`${dir}/${download.suggestedFilename()}`);
-    }
+    const times = [];
+    for (const selector of ['#download', '#download-record']) times.push(await download(selector, dir, label));
+    if (validatePy) copyFileSync(validatePy, `${dir}/validate.py`);
+    else times.push(await download('a[href="./validate.py"]', dir, label));
     // The second line of the page's command, run with the venv's interpreter.
     const [, ...args] = (await page.locator('#handoff-command').textContent()).split('\n')[1].split(' ');
     let output, code = 0;
@@ -71,14 +100,21 @@ try {
     assert.equal(output.trim(), await page.locator('#handoff-expected').textContent(), `${label}: Python agrees with the page`);
     assert.ok(output.startsWith(decision));
     assert.equal(code, decision === 'ACCEPT' ? 0 : 1);
-    console.log(`${label}: page ${decision}, python "${output.trim()}" (exit ${code}) with only ${readdirSync(dir).sort().join(', ')}`);
+    console.log(`${label}: page ${decision}, python "${output.trim()}" (exit ${code}) with only ${readdirSync(dir).sort().join(', ')}; downloads at +${times.join(', +')} ms on this page`);
+    return `${dir}/validate.py`;
   }
+  // Flat continues on the page the shortcut checks used, which has downloaded nothing yet.
   for (const mode of ['flat', 'tally']) {
+    if (mode === 'tally') {
+      await page.close();
+      await open();
+      downloads = 0; first = undefined;
+    }
     await page.selectOption('#encoding', mode);
     await page.click('#reset'); await settle();
-    await handoff(`${mode}-accepted`);
+    const validatePy = await handoff(`${mode}-accepted`);
     await page.click('#tamper'); await settle();
-    await handoff(`${mode}-one-cent`);
+    await handoff(`${mode}-one-cent`, validatePy);
   }
 } finally {
   await browser.close();

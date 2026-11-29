@@ -56,6 +56,6 @@ jobs:
           python-version: '3.13'
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm run build
+      # The check builds the playground itself.
       - name: Download from the playground and validate in a clean Python environment
         run: npm run check:handoff
