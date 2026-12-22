@@ -3,15 +3,17 @@
     python3 validate.py [--check-schema] SCHEMA RECORD [RECORD ...]
 
 Prints ACCEPT or REJECT for each record, and under REJECT, why: the record's
-format problems, if any, or else each constraint it fails. Exits 0 when every
-record is accepted, 1 when any is rejected. --check-schema first checks the schema
-against the Draft 2020-12 meta-schema, which takes about a minute for a schema of
-10 MB. Without arguments, checks the invoice examples beside this file. Requires
-only jsonschema (tested with 4.25.1).
+format problems, if any, or else each constraint it fails. Prints ERROR, and what
+went wrong, for a file it could not check. Exits 0 when every record is accepted,
+1 when any is rejected, and 2 when any could not be checked. --check-schema first
+checks the schema against the Draft 2020-12 meta-schema, which takes about a minute
+for a schema of 10 MB. Without arguments, checks the invoice examples beside this
+file. Requires only jsonschema (tested with 4.25.1).
 """
 import argparse
 import json
 import sys
+import threading
 from pathlib import Path
 from jsonschema import Draft202012Validator
 
@@ -45,6 +47,9 @@ def validator_of(schema):
     return Draft202012Validator(schema, registry=registry)
 
 
+indexed = None, {}  # the schema failures() read last, and its embedded resources by $id
+
+
 def failures(validator, record):
     """Why the validator rejects a record, from jsonschema's errors alone.
 
@@ -56,8 +61,9 @@ def failures(validator, record):
     (problems, constraints): format problems as (problem, JSON Pointer), sorted;
     if there are none, each failing constraint as (name, source, list, items).
     """
+    global indexed
     schema = validator.schema
-    ids = {}
+    known, ids = indexed
 
     def index(node):
         if isinstance(node, dict):
@@ -69,7 +75,10 @@ def failures(validator, record):
             for child in node:
                 index(child)
 
-    index(schema)
+    if known is not schema:
+        ids = {}
+        index(schema)
+        indexed = schema, ids
 
     def resolve(ref):
         if not ref.startswith("#/"):
@@ -156,6 +165,35 @@ def check_examples():
         print(f"{'ACCEPT' if accepted else 'REJECT'}  total={record['total']}  ({name})")
 
 
+def check(args):
+    """Prints a verdict for each record, and returns the exit code."""
+    def problem(exception):
+        return f"  {type(exception).__name__}: {(str(exception).splitlines() or [''])[0]}"
+
+    try:
+        validator = validator_for(args.schema, check_schema=args.check_schema)
+    except Exception as exception:
+        print(f"ERROR   {Path(args.schema).name}\n{problem(exception)}")
+        return 2
+    code = 0
+    for path in args.records:
+        try:
+            record = load(path)
+            accepted = validator.is_valid(record)
+        except Exception as exception:
+            print(f"ERROR   {Path(path).name}\n{problem(exception)}")
+            code = 2
+            continue
+        print(f"{'ACCEPT' if accepted else 'REJECT'}  {Path(path).name}")
+        if not accepted:
+            code = max(code, 1)
+            try:
+                print("\n".join(describe(*failures(validator, record))))
+            except Exception as exception:  # the verdict stands without its reasons
+                print(problem(exception))
+    return code
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("schema", nargs="?", help="exported .schema.json file")
@@ -167,16 +205,15 @@ def main():
         return 0
     if not args.records:
         parser.error("give at least one record file after the schema")
-    validator = validator_for(args.schema, check_schema=args.check_schema)
-    accepted_all = True
-    for path in args.records:
-        record = load(path)
-        accepted = validator.is_valid(record)
-        accepted_all &= accepted
-        print(f"{'ACCEPT' if accepted else 'REJECT'}  {Path(path).name}")
-        if not accepted:
-            print("\n".join(describe(*failures(validator, record))))
-    return 0 if accepted_all else 1
+    # jsonschema's stack grows with the schema's depth, and sums of many long signed
+    # amounts need more than Python's default limit of 1,000 frames.
+    sys.setrecursionlimit(10_000)
+    threading.stack_size(64 * 1024 * 1024)
+    codes = []
+    worker = threading.Thread(target=lambda: codes.append(check(args)), daemon=True)
+    worker.start()
+    worker.join()
+    return codes[0] if codes else 2
 
 
 if __name__ == "__main__":

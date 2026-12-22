@@ -2,8 +2,9 @@
 stock jsonschema needs: for a spread sample of each group's records, bisect the smallest
 recursion limit, counted from the call's own frame, at which is_valid, examples/validate.py's
 failures() and, for a few records, an uncrawled stock validator still finish. Each trial
-first clears the regex and URL caches, so every pattern and reference is parsed where it is
-first used, as in a fresh process. Exits 1 if any record needs more than its group's bound.
+first clears the regex and URL caches and validate.py's index of the schema, so every
+pattern and reference is parsed where it is first used, as in a fresh process. Exits 1 if
+any record needs more than its group's bound.
 
     .venv/bin/python bench/python-stack.py test/corpus.json [RECORDS_PER_VERDICT]
 
@@ -35,6 +36,7 @@ def finishes(limit, call, *args):
     """Whether call(*args) finishes with limit frames available from its own frame."""
     re.purge()
     urllib.parse.clear_cache()
+    validate_py.indexed = None, {}
     base, old = depth(), sys.getrecursionlimit()
     sys.setrecursionlimit(base + limit)
     try:

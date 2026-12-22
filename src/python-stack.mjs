@@ -15,7 +15,8 @@
 // its end: a regex compiled on first use, a URL parsed to look up a reference.
 
 export const PYTHON_STACK_MODEL = { jsonschema: '4.25.1', python: '3.13' };
-// The receiver's own frames come on top: validate.py uses 2, a web framework dozens.
+// The receiver's own frames come on top: a script uses a few, a web framework dozens.
+// examples/validate.py, which raises Python's limit to 10,000, needs no margin.
 export const PYTHON_STACK_WARNING = 900;
 
 // Frames above a subschema's own frame, at the deepest point of each call it makes.
@@ -232,6 +233,6 @@ export function pythonStackWarning({ jsonschema, frames, constraints }) {
     .map(({ name, source, frames }) => `${name ? `${name}, ` : ''}${source} (${n(frames)} frames)`);
   return `Python jsonschema ${jsonschema} may need ${n(frames)} stack frames to validate a record against this schema, ` +
     `more than the ${n(PYTHON_STACK_WARNING)} or so that Python's default recursion limit of 1,000 leaves beside the caller's own. ` +
-    'Unless the receiver raises that limit, validate.py and other stock receivers can stop with RecursionError, on accepted and rejected records alike.' +
+    'validate.py raises that limit itself. Any other receiver has to raise it too, or it can stop with RecursionError, on accepted and rejected records alike.' +
     (deep.length ? ` Deepest: ${deep.join('; ')}.` : '');
 }

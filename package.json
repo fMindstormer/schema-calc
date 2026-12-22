@@ -24,7 +24,7 @@
     "check:flat-experiment": "node bench/check-flat-experiment.mjs && .venv/bin/python test/cross_validate.py test/flat-experiment-corpus.json",
     "build": "node scripts/build.mjs",
     "start": "node scripts/serve.mjs",
-    "check:python": ".venv/bin/python test/cross_validate.py",
+    "check:python": ".venv/bin/python test/python_scripts.py && .venv/bin/python test/cross_validate.py",
     "check:tally": ".venv/bin/python test/cross_validate.py test/tally-corpus.json",
     "superoptimizer:screen": "node bench/superoptimizer/screen.mjs",
     "superoptimizer:benchmark": "node bench/superoptimizer/compare.mjs && .venv/bin/python bench/superoptimizer/compare.py && node bench/superoptimizer/summarize.mjs",

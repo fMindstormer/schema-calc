@@ -73,7 +73,7 @@ function clearMetrics() {
   showStackWarning(null);
   updateHandoff();
 }
-// Whether stock Python receivers, validate.py among them, can run the downloaded schema.
+// Whether Python receivers must raise their recursion limit to run the downloaded schema.
 function showStackWarning(warning) {
   $('stack-warning').hidden = !warning;
   $('stack-warning').textContent = warning ?? '';

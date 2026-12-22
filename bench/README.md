@@ -9,7 +9,7 @@ First follow the [development setup](../CONTRIBUTING.md). Commands below run fro
 | Run | What it does | Output |
 |---|---|---|
 | `npm test` | Core Ajv checks and local optimizer unit tests; creates both production corpora | Ignored `test/corpus.json`, `test/tally-corpus.json` |
-| `npm run check:python` | Checks original exported schemas and records with Python | Printed pass totals |
+| `npm run check:python` | Tests the standalone Python scripts, then checks original exported schemas and records with Python | Printed pass totals |
 | `npm run check:tally` | Checks tally schemas, records and malformed encodings with Python | Printed pass totals |
 | `.venv/bin/python bench/python-stack.py test/corpus.json` | Bisects the Python stack that sampled records need, with cold caches, against the bound `compile()` reports as `stats.pythonStack`; exits 1 if a record needs more | Printed per group |
 | `npm run benchmark` | Original, mixed-radix and packed examples in stock Ajv | `results.json` |

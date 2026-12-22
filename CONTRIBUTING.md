@@ -28,6 +28,7 @@ On Windows, create the environment with `py -3.13 -m venv .venv`. Replace `.venv
 
 ```powershell
 .venv\Scripts\python -m pip install -r requirements-test.txt
+.venv\Scripts\python test/python_scripts.py
 .venv\Scripts\python test/cross_validate.py
 .venv\Scripts\python test/cross_validate.py test/tally-corpus.json
 ```
