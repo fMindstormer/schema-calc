@@ -11,8 +11,9 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    # The job takes about 11 minutes on Node 24, 5 of them in the Python cross-check.
-    timeout-minutes: 25
+    # On Node 24 the job has taken 11 to 25 minutes, depending on the runner, 5 to 11
+    # of them in the Python cross-check.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
