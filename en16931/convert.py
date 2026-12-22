@@ -10,12 +10,14 @@ elements removed.
 Only the standard library is used. The conversion never computes a total: it
 copies each business term, rewriting its decimal with exactly two fractional
 digits. A value that two digits cannot represent exactly, or that has more than
-six integer digits, is copied unchanged, so the schema rejects its format.
+six integer digits, is copied unchanged, so the schema rejects its format; so is
+text that is not an xs:decimal, such as 1E2 or 1_000.00.
 """
 import json
+import re
 import sys
 import xml.etree.ElementTree as ET
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import Path
 
 CBC = '{urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2}'
@@ -24,6 +26,7 @@ RAM = '{urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformation
 RSM = '{urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100}'
 UDT = '{urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100}'
 INTEGER_DIGITS = 6
+XML_SPACE = ' \t\r\n'  # the whitespace XML Schema trims; str.strip() alone trims more
 
 # JSON name, business term, UBL element in LegalMonetaryTotal, CII element in the header summation.
 TOTALS = [
@@ -39,26 +42,26 @@ TOTALS = [
 
 
 def amount(text):
-    """The xs:decimal lexical form as a string with exactly two fractional digits."""
-    try:
-        value = Decimal(text.strip())
-    except InvalidOperation:
+    """An xs:decimal as a string with exactly two fractional digits. Any other text, and
+    a value that does not fit, is returned unchanged, so that the schema rejects it."""
+    match = re.fullmatch(r'([+-]?)([0-9]*)(?:\.([0-9]*))?', (text or '').strip(XML_SPACE))
+    if not match or not (match[2] or match[3]):
         return text
-    cents = value * 100
-    if cents != cents.to_integral_value() or abs(value) >= 10 ** INTEGER_DIGITS:
-        return text.strip()
-    cents = int(cents)
-    return ('-' if cents < 0 else '') + f'{abs(cents) // 100}.{abs(cents) % 100:02d}'
+    whole, fraction = match[2].lstrip('0') or '0', (match[3] or '').rstrip('0').ljust(2, '0')
+    if len(whole) > INTEGER_DIGITS or len(fraction) > 2:
+        return text
+    negative = match[1] == '-' and (whole, fraction) != ('0', '00')
+    return f"{'-' if negative else ''}{whole}.{fraction}"
 
 
 def indicator(text):
     """An xs:boolean as the Schematron compares it: 'true' or '1', 'false' or '0'."""
-    return {'true': True, '1': True, 'false': False, '0': False}.get((text or '').strip())
+    return {'true': True, '1': True, 'false': False, '0': False}.get((text or '').strip(XML_SPACE))
 
 
 def vat(text):
     """Whether a tax scheme or type code names VAT, as normalize-space(upper-case()) reads it."""
-    return ' '.join((text or '').upper().split()) == 'VAT'
+    return (text or '').strip(XML_SPACE).upper() == 'VAT'
 
 
 def elements(root):

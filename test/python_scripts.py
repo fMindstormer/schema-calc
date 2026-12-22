@@ -1,7 +1,8 @@
-"""Test the standalone Python script on input the corpora do not have: what
-examples/validate.py prints and exits with, above all for files it cannot check.
-npm run check:python runs this first.
+"""Test the two standalone Python scripts on input the corpora do not have: what
+examples/validate.py prints and exits with, above all for files it cannot check, and
+which decimals en16931/convert.py rewrites. npm run check:python runs this first.
 """
+import importlib.util
 import json
 import re
 import subprocess
@@ -59,6 +60,35 @@ class Validate(unittest.TestCase):
         code, output = self.validate(nested, too_deep, fits)
         self.assertEqual(code, 2)
         self.assertRegex(output, r"\AERROR   too-deep\.json\n  RecursionError: .+\nACCEPT  fits\.json\n\Z")
+
+
+class Convert(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("convert", ROOT / "en16931" / "convert.py")
+        cls.convert = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.convert)
+
+    def test_amounts_get_two_fractional_digits(self):
+        for text, expected in [("130", "130.00"), ("1.5", "1.50"), ("+1.50", "1.50"), (".5", "0.50"), ("5.", "5.00"), ("007.10000", "7.10"), ("-0.01", "-0.01"),
+                               ("-0", "0.00"), ("-0.000", "0.00"), ("999999.99", "999999.99"), ("0000999999", "999999.00"), (" \t\r\n1.00\n", "1.00")]:
+            self.assertEqual(self.convert.amount(text), expected, repr(text))
+
+    def test_anything_else_is_unchanged_and_the_schema_rejects_it(self):
+        # What a decimal parser may accept but xs:decimal does not, then values that do not fit.
+        for text in ["1E2", "1_000.00", "\u0661\u0662.\u0663\u0664", "NaN", "sNaN", "Infinity", "\u00a01.00", "1.00\u2003", "1,00", "1 000.00", "--1", "\u22121.00", "+", ".", "", " ", None,
+                     "1.005", "1.0000000000000000000000000000001", "1000000.00", "-1000000"]:
+            self.assertEqual(self.convert.amount(text), text, repr(text))
+            self.assertIsNone(re.fullmatch(r"-?(0|[1-9][0-9]{0,5})\.[0-9]{2}", text or ""), repr(text))
+
+    def test_only_xml_whitespace_is_trimmed(self):
+        self.assertIs(self.convert.indicator("\n true "), True)
+        self.assertIs(self.convert.indicator("0"), False)
+        self.assertTrue(self.convert.vat(" Vat\t"))
+        for text in ["\u00a0true", "TRUE", "", None]:
+            self.assertIsNone(self.convert.indicator(text), repr(text))
+        for text in ["\u00a0VAT", "V AT", "GST", "", None]:
+            self.assertFalse(self.convert.vat(text), repr(text))
 
 
 if __name__ == "__main__":
